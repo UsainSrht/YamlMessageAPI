@@ -1,5 +1,6 @@
 package me.usainsrht.yamlmessage.model;
 
+import net.kyori.adventure.pointer.Pointered;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
@@ -10,6 +11,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * An immutable, lazily-resolved holder for a title configuration parsed from YAML.
@@ -111,11 +113,30 @@ public record TitleData(
      * @return A fully-constructed Adventure {@link Title}.
      */
     public @NotNull Title toTitle(@NotNull TagResolver... resolvers) {
+        return toTitleInternal(null, resolvers);
+    }
+
+    /**
+     * Resolves the stored raw MiniMessage strings into an Adventure {@link Title}
+     * using the given {@link Pointered} target for target-aware tag resolvers.
+     *
+     * @param target    The target {@link Pointered} instance; must not be {@code null}.
+     * @param resolvers Zero or more tag resolvers to use during deserialization.
+     * @return A fully-constructed Adventure {@link Title}.
+     */
+    public @NotNull Title toTitle(@NotNull Pointered target, @NotNull TagResolver... resolvers) {
+        Objects.requireNonNull(target, "target must not be null");
+        return toTitleInternal(target, resolvers);
+    }
+
+    private @NotNull Title toTitleInternal(@Nullable Pointered target, @NotNull TagResolver... resolvers) {
         MiniMessage mm = MiniMessage.miniMessage();
-        Component titleComp    = (title    != null)
-                ? mm.deserialize(title,    resolvers) : Component.empty();
+        Component titleComp = (title != null)
+                ? (target != null ? mm.deserialize(title, target, resolvers) : mm.deserialize(title, resolvers))
+                : Component.empty();
         Component subtitleComp = (subtitle != null)
-                ? mm.deserialize(subtitle, resolvers) : Component.empty();
+                ? (target != null ? mm.deserialize(subtitle, target, resolvers) : mm.deserialize(subtitle, resolvers))
+                : Component.empty();
         Title.Times times = Title.Times.times(
                 Duration.ofMillis(fadeIn  * 50L),
                 Duration.ofMillis(stay    * 50L),

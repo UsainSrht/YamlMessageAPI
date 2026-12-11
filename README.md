@@ -244,6 +244,34 @@ if (sounds != null) {
 }
 ```
 
+### 6. Broadcasting Once vs. Sending Per-Audience Messages
+
+Choose between parsing shared placeholders once for everyone or resolving placeholders separately per recipient:
+
+```java
+import me.usainsrht.yamlmessage.ResolvedYamlMessage;
+import org.bukkit.Bukkit;
+
+TagResolver sharedResolvers = Placeholder.parsed("server", "Survival");
+
+// Option 1: Parse once and send the exact same components to all recipients
+rewardMessage.send(Bukkit.getOnlinePlayers(), sharedResolvers);
+
+// Option 2: Pre-resolve once into an immutable payload for repeated dispatches
+ResolvedYamlMessage resolved = rewardMessage.resolve(sharedResolvers);
+resolved.send(Bukkit.getOnlinePlayers());
+
+// Option 3: Resolve per-audience placeholders via a callback (combined with shared resolvers)
+welcomeMessage.sendEach(
+    Bukkit.getOnlinePlayers(),
+    player -> Placeholder.unparsed("player", player.getName()),
+    sharedResolvers
+);
+
+// Option 4: Resolve separately per audience using Pointered target-aware resolvers (e.g. MiniPlaceholders)
+welcomeMessage.sendEach(Bukkit.getOnlinePlayers(), MiniPlaceholders.audiencePlaceholders());
+```
+
 ---
 
 ## 📦 How to Add YamlMessageAPI to Your Plugin

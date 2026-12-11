@@ -3,10 +3,12 @@ package me.usainsrht.yamlmessage;
 import me.usainsrht.yamlmessage.model.SoundData;
 import me.usainsrht.yamlmessage.model.TitleData;
 import net.kyori.adventure.audience.Audience;
+import net.kyori.adventure.pointer.Pointered;
 import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
+import net.kyori.adventure.title.Title;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
@@ -15,10 +17,12 @@ import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 
 /**
  * An immutable, lazily-resolved message payload that can carry any combination
@@ -217,6 +221,129 @@ public final class YamlMessage {
         return MiniMessage.miniMessage().deserialize(actionbar, resolvers);
     }
 
+    // ── Pre-resolution (parse once) ───────────────────────────────────────────────
+
+    /**
+     * Resolves all components of this message once into an immutable
+     * {@link ResolvedYamlMessage} that can be dispatched repeatedly without
+     * re-parsing MiniMessage markup.
+     *
+     * @param resolvers Zero or more tag resolvers applied during deserialization.
+     * @return A non-null {@link ResolvedYamlMessage}.
+     */
+    public @NotNull ResolvedYamlMessage resolve(@NotNull TagResolver... resolvers) {
+        return resolve((String) null, resolvers);
+    }
+
+    /**
+     * Resolves all components of this message once into an immutable
+     * {@link ResolvedYamlMessage}, prepending {@code chatPrefix} to each chat line.
+     *
+     * @param chatPrefix MiniMessage prefix to prepend to chat lines, or {@code null} / empty to skip.
+     * @param resolvers  Zero or more tag resolvers applied during deserialization.
+     * @return A non-null {@link ResolvedYamlMessage}.
+     */
+    public @NotNull ResolvedYamlMessage resolve(@Nullable String chatPrefix, @NotNull TagResolver... resolvers) {
+        return resolveInternal(null, chatPrefix, resolvers);
+    }
+
+    /**
+     * Resolves all components of this message once against a {@link Pointered} target
+     * into an immutable {@link ResolvedYamlMessage}.
+     *
+     * @param target    The target {@link Pointered} instance for target-aware resolvers.
+     * @param resolvers Zero or more tag resolvers applied during deserialization.
+     * @return A non-null {@link ResolvedYamlMessage}.
+     */
+    public @NotNull ResolvedYamlMessage resolve(@NotNull Pointered target, @NotNull TagResolver... resolvers) {
+        return resolve(target, null, resolvers);
+    }
+
+    /**
+     * Resolves all components of this message once against a {@link Pointered} target
+     * into an immutable {@link ResolvedYamlMessage}, prepending {@code chatPrefix} to each chat line.
+     *
+     * @param target     The target {@link Pointered} instance for target-aware resolvers.
+     * @param chatPrefix MiniMessage prefix to prepend to chat lines, or {@code null} / empty to skip.
+     * @param resolvers  Zero or more tag resolvers applied during deserialization.
+     * @return A non-null {@link ResolvedYamlMessage}.
+     */
+    public @NotNull ResolvedYamlMessage resolve(
+            @NotNull Pointered target,
+            @Nullable String chatPrefix,
+            @NotNull TagResolver... resolvers) {
+        Objects.requireNonNull(target, "target must not be null");
+        return resolveInternal(target, chatPrefix, resolvers);
+    }
+
+    private @NotNull ResolvedYamlMessage resolveInternal(
+            @Nullable Pointered target,
+            @Nullable String chatPrefix,
+            @NotNull TagResolver... resolvers) {
+
+        if (isEmpty()) {
+            return ResolvedYamlMessage.empty();
+        }
+
+        MiniMessage mm = MiniMessage.miniMessage();
+
+        // Chat
+        List<Component> resolvedChat = null;
+        if (chat != null && !chat.isEmpty()) {
+            boolean hasPrefix = chatPrefix != null && !chatPrefix.isEmpty();
+            List<Component> lines = new ArrayList<>(chat.size());
+            for (String line : chat) {
+                try {
+                    String raw = hasPrefix ? chatPrefix + line : line;
+                    Component component = target != null
+                            ? mm.deserialize(raw, target, resolvers)
+                            : mm.deserialize(raw, resolvers);
+                    lines.add(component);
+                } catch (Exception ignored) { /* malformed markup — skip */ }
+            }
+            if (!lines.isEmpty()) {
+                resolvedChat = List.copyOf(lines);
+            }
+        }
+
+        // Action bar
+        Component resolvedActionbar = null;
+        if (actionbar != null) {
+            try {
+                resolvedActionbar = target != null
+                        ? mm.deserialize(actionbar, target, resolvers)
+                        : mm.deserialize(actionbar, resolvers);
+            } catch (Exception ignored) { }
+        }
+
+        // Title
+        Title resolvedTitle = null;
+        if (title != null) {
+            try {
+                resolvedTitle = target != null
+                        ? title.toTitle(target, resolvers)
+                        : title.toTitle(resolvers);
+            } catch (Exception ignored) { }
+        }
+
+        // Sounds
+        List<Sound> resolvedSounds = null;
+        if (sounds != null && !sounds.isEmpty()) {
+            List<Sound> built = new ArrayList<>(sounds.size());
+            for (SoundData data : sounds) {
+                try {
+                    Sound sound = data.toSound();
+                    if (sound != null) built.add(sound);
+                } catch (Exception ignored) { /* invalid key — skip */ }
+            }
+            if (!built.isEmpty()) {
+                resolvedSounds = List.copyOf(built);
+            }
+        }
+
+        return new ResolvedYamlMessage(resolvedChat, resolvedSounds, resolvedActionbar, resolvedTitle);
+    }
+
     // ── Send ──────────────────────────────────────────────────────────────────────
 
     /**
@@ -224,8 +351,9 @@ public final class YamlMessage {
      * given {@link Audience}.
      *
      * <p>Resolution (MiniMessage deserialization) happens here, at the time of
-     * sending.  Callers supply whatever {@link TagResolver}s they need — this
-     * library makes no assumptions about which placeholder APIs are in use.
+     * sending, passing {@code audience} as a {@link Pointered} target so target-aware
+     * resolvers work seamlessly.  Callers supply whatever {@link TagResolver}s they
+     * need — this library makes no assumptions about which placeholder APIs are in use.
      *
      * <p>Individual failures (e.g. an invalid sound key) are silently swallowed so
      * that a misconfigured entry never prevents the rest of the message from sending.
@@ -234,41 +362,7 @@ public final class YamlMessage {
      * @param resolvers Zero or more tag resolvers (e.g. MiniPlaceholders, custom).
      */
     public void send(@NotNull Audience audience, @NotNull TagResolver... resolvers) {
-        Objects.requireNonNull(audience, "audience must not be null");
-        MiniMessage mm = MiniMessage.miniMessage();
-
-        // Chat
-        if (chat != null) {
-            for (String line : chat) {
-                try {
-                    audience.sendMessage(mm.deserialize(line, resolvers));
-                } catch (Exception ignored) { /* malformed markup — skip */ }
-            }
-        }
-
-        // Action bar
-        if (actionbar != null) {
-            try {
-                audience.sendActionBar(mm.deserialize(actionbar, resolvers));
-            } catch (Exception ignored) { }
-        }
-
-        // Title
-        if (title != null) {
-            try {
-                audience.showTitle(title.toTitle(resolvers));
-            } catch (Exception ignored) { }
-        }
-
-        // Sounds
-        if (sounds != null) {
-            for (SoundData data : sounds) {
-                try {
-                    Sound sound = data.toSound();
-                    if (sound != null) audience.playSound(sound);
-                } catch (Exception ignored) { /* invalid key — skip */ }
-            }
-        }
+        send(audience, null, resolvers);
     }
 
     /**
@@ -303,38 +397,7 @@ public final class YamlMessage {
             @NotNull TagResolver... resolvers) {
 
         Objects.requireNonNull(audience, "audience must not be null");
-        MiniMessage mm = MiniMessage.miniMessage();
-
-        // Chat (with optional prefix)
-        if (chat != null) {
-            boolean hasPrefix = chatPrefix != null && !chatPrefix.isEmpty();
-            for (String line : chat) {
-                try {
-                    String raw = hasPrefix ? chatPrefix + line : line;
-                    audience.sendMessage(mm.deserialize(raw, resolvers));
-                } catch (Exception ignored) { }
-            }
-        }
-
-        // Delegate remaining components through the prefix-less send
-        if (actionbar != null) {
-            try {
-                audience.sendActionBar(mm.deserialize(actionbar, resolvers));
-            } catch (Exception ignored) { }
-        }
-        if (title != null) {
-            try {
-                audience.showTitle(title.toTitle(resolvers));
-            } catch (Exception ignored) { }
-        }
-        if (sounds != null) {
-            for (SoundData data : sounds) {
-                try {
-                    Sound sound = data.toSound();
-                    if (sound != null) audience.playSound(sound);
-                } catch (Exception ignored) { }
-            }
-        }
+        resolve(audience, chatPrefix, resolvers).send(audience);
     }
 
     /**
@@ -356,6 +419,140 @@ public final class YamlMessage {
         if (player != null) {
             send((Audience) player, chatPrefix, resolvers);
         }
+    }
+
+    /**
+     * Parses this message once using {@code resolvers} and sends the exact same
+     * resolved components to every non-null {@link Audience} in {@code audiences}.
+     *
+     * <p>Use {@link #sendEach(Iterable, TagResolver...)} or
+     * {@link #sendEach(Iterable, Function, TagResolver...)} when placeholders must
+     * be resolved separately per audience.
+     *
+     * @param audiences The target audiences; must not be {@code null}. Null entries are skipped.
+     * @param resolvers Zero or more shared tag resolvers.
+     */
+    public void send(@NotNull Iterable<? extends Audience> audiences, @NotNull TagResolver... resolvers) {
+        send(audiences, null, resolvers);
+    }
+
+    /**
+     * Parses this message once (with {@code chatPrefix} and {@code resolvers}) and sends
+     * the exact same resolved components to every non-null {@link Audience} in {@code audiences}.
+     *
+     * @param audiences  The target audiences; must not be {@code null}. Null entries are skipped.
+     * @param chatPrefix MiniMessage prefix to prepend to chat lines, or {@code null} / empty to skip.
+     * @param resolvers  Zero or more shared tag resolvers.
+     */
+    public void send(
+            @NotNull Iterable<? extends Audience> audiences,
+            @Nullable String chatPrefix,
+            @NotNull TagResolver... resolvers) {
+
+        Objects.requireNonNull(audiences, "audiences must not be null");
+        if (isEmpty() || (audiences instanceof Collection<?> c && c.isEmpty())) {
+            return;
+        }
+        resolve(chatPrefix, resolvers).send(audiences);
+    }
+
+    /**
+     * Resolves and dispatches this message separately for each non-null {@link Audience}
+     * in {@code audiences}, passing each audience as a {@link Pointered} target to
+     * {@code resolvers}.
+     *
+     * @param audiences The target audiences; must not be {@code null}. Null entries are skipped.
+     * @param resolvers Zero or more tag resolvers (including target-aware resolvers).
+     */
+    public void sendEach(@NotNull Iterable<? extends Audience> audiences, @NotNull TagResolver... resolvers) {
+        sendEach(audiences, (String) null, resolvers);
+    }
+
+    /**
+     * Resolves and dispatches this message separately for each non-null {@link Audience}
+     * in {@code audiences}, prepending {@code chatPrefix} and passing each audience as
+     * a {@link Pointered} target to {@code resolvers}.
+     *
+     * @param audiences  The target audiences; must not be {@code null}. Null entries are skipped.
+     * @param chatPrefix MiniMessage prefix to prepend to chat lines, or {@code null} / empty to skip.
+     * @param resolvers  Zero or more tag resolvers (including target-aware resolvers).
+     */
+    public void sendEach(
+            @NotNull Iterable<? extends Audience> audiences,
+            @Nullable String chatPrefix,
+            @NotNull TagResolver... resolvers) {
+
+        Objects.requireNonNull(audiences, "audiences must not be null");
+        if (isEmpty()) return;
+        for (Audience audience : audiences) {
+            if (audience != null) {
+                send(audience, chatPrefix, resolvers);
+            }
+        }
+    }
+
+    /**
+     * Resolves and dispatches this message separately for each non-null audience in
+     * {@code audiences}, building per-audience placeholders via {@code resolverFunction}
+     * combined with {@code sharedResolvers}. Per-audience tags take precedence on key collisions.
+     *
+     * @param audiences        The target audiences; must not be {@code null}. Null entries are skipped.
+     * @param resolverFunction Produces a per-audience {@link TagResolver} (may return {@code null}).
+     * @param sharedResolvers  Zero or more shared tag resolvers applied to every audience.
+     * @param <T>              Audience subtype (e.g. {@link Player}).
+     */
+    public <T extends Audience> void sendEach(
+            @NotNull Iterable<? extends T> audiences,
+            @NotNull Function<? super T, ? extends TagResolver> resolverFunction,
+            @NotNull TagResolver... sharedResolvers) {
+        sendEach(audiences, null, resolverFunction, sharedResolvers);
+    }
+
+    /**
+     * Resolves and dispatches this message separately for each non-null audience in
+     * {@code audiences}, prepending {@code chatPrefix} and building per-audience
+     * placeholders via {@code resolverFunction} combined with {@code sharedResolvers}.
+     * Per-audience tags take precedence on key collisions.
+     *
+     * @param audiences        The target audiences; must not be {@code null}. Null entries are skipped.
+     * @param chatPrefix       MiniMessage prefix to prepend to chat lines, or {@code null} / empty to skip.
+     * @param resolverFunction Produces a per-audience {@link TagResolver} (may return {@code null}).
+     * @param sharedResolvers  Zero or more shared tag resolvers applied to every audience.
+     * @param <T>              Audience subtype (e.g. {@link Player}).
+     */
+    public <T extends Audience> void sendEach(
+            @NotNull Iterable<? extends T> audiences,
+            @Nullable String chatPrefix,
+            @NotNull Function<? super T, ? extends TagResolver> resolverFunction,
+            @NotNull TagResolver... sharedResolvers) {
+
+        Objects.requireNonNull(audiences, "audiences must not be null");
+        Objects.requireNonNull(resolverFunction, "resolverFunction must not be null");
+        if (isEmpty()) return;
+
+        for (T audience : audiences) {
+            if (audience == null) continue;
+            TagResolver perAudience = resolverFunction.apply(audience);
+            send((Audience) audience, chatPrefix, combineResolvers(perAudience, sharedResolvers));
+        }
+    }
+
+    private static @NotNull TagResolver[] combineResolvers(
+            @Nullable TagResolver primary,
+            @NotNull TagResolver... sharedResolvers) {
+        if (sharedResolvers == null || sharedResolvers.length == 0) {
+            return primary != null ? new TagResolver[]{ primary } : new TagResolver[0];
+        }
+        TagResolver.Builder builder = TagResolver.builder();
+        for (TagResolver shared : sharedResolvers) {
+            if (shared != null) {
+                builder.resolver(shared);
+            }
+        }
+        if (primary != null) {
+            builder.resolver(primary);
+        }
+        return new TagResolver[]{ builder.build() };
     }
 
     // ── toString ──────────────────────────────────────────────────────────────────
