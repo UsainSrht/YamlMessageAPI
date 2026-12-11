@@ -1,8 +1,12 @@
 package me.usainsrht.yamlmessage.model;
 
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import net.kyori.adventure.title.Title;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -47,5 +51,32 @@ class TitleDataTest {
     void testNullOrBlank() {
         assertNull(TitleData.parse(null));
         assertNull(TitleData.parse("   "));
+    }
+
+    @Test
+    @DisplayName("Resolve Adventure Title with times and TagResolver")
+    void testToTitleResolution() {
+        TitleData data = TitleData.parse(Map.of(
+                "title", "<gold>Hello <player></gold>",
+                "subtitle", "<gray>Score: <score></gray>",
+                "fade-in", 5,
+                "stay", 30,
+                "fade-out", 15
+        ));
+        assertNotNull(data);
+
+        Title title = data.toTitle(
+                Placeholder.unparsed("player", "Steve"),
+                Placeholder.unparsed("score", "100")
+        );
+        assertNotNull(title);
+        assertEquals("Hello Steve", PlainTextComponentSerializer.plainText().serialize(title.title()));
+        assertEquals("Score: 100", PlainTextComponentSerializer.plainText().serialize(title.subtitle()));
+
+        Title.Times times = title.times();
+        assertNotNull(times);
+        assertEquals(Duration.ofMillis(250), times.fadeIn());
+        assertEquals(Duration.ofMillis(1500), times.stay());
+        assertEquals(Duration.ofMillis(750), times.fadeOut());
     }
 }

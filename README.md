@@ -1,7 +1,7 @@
 # YamlMessageAPI
 
-[![Java Version](https://img.shields.io/badge/Java-21%2B-blue.svg)](https://www.oracle.com/java/)
-[![Paper API](https://img.shields.io/badge/Paper-1.21.4-gold.svg)](https://papermc.io/)
+[![Java Version](https://img.shields.io/badge/Java-25%2B-blue.svg)](https://www.oracle.com/java/)
+[![Paper API](https://img.shields.io/badge/Paper-26.4-gold.svg)](https://papermc.io/)
 [![CodeMC](https://img.shields.io/badge/Repository-CodeMC-blue.svg)](https://repo.codemc.io/repository/maven-public/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
@@ -85,7 +85,7 @@ reward-sound:
   type: "entity.player.levelup"  # key/type/name (defaults namespace to 'minecraft:')
   volume: 1.0                    # float (default: 1.0)
   pitch: 1.2                     # float (default: 1.0)
-  source: "PLAYER"               # MASTER, MUSIC, RECORD, WEATHER, BLOCK, HOSTILE, NEUTRAL, PLAYER, AMBIENT, VOICE
+  source: "PLAYER"               # MASTER, MUSIC, RECORD, WEATHER, BLOCK, HOSTILE, NEUTRAL, PLAYER, AMBIENT, VOICE, UI
   seed: 98765                    # optional long seed
 ```
 
@@ -252,7 +252,7 @@ if (sounds != null) {
 - **Repository URL:** `https://repo.codemc.io/repository/maven-public/`
 - **GroupId:** `me.usainsrht`
 - **ArtifactId:** `YamlMessageAPI`
-- **Version:** `1.0.0`
+- **Version:** `1.1.0`
 
 ---
 
@@ -276,7 +276,7 @@ Shading bundles `YamlMessageAPI` directly into your plugin's final `.jar` file. 
     <dependency>
         <groupId>me.usainsrht</groupId>
         <artifactId>YamlMessageAPI</artifactId>
-        <version>1.0.0</version>
+        <version>1.1.0</version>
         <scope>compile</scope>
     </dependency>
 </dependencies>
@@ -290,7 +290,7 @@ Shading bundles `YamlMessageAPI` directly into your plugin's final `.jar` file. 
         <plugin>
             <groupId>org.apache.maven.plugins</groupId>
             <artifactId>maven-shade-plugin</artifactId>
-            <version>3.6.0</version>
+            <version>3.6.2</version>
             <executions>
                 <execution>
                     <phase>package</phase>
@@ -330,7 +330,7 @@ repositories {
 }
 
 dependencies {
-    implementation("me.usainsrht:YamlMessageAPI:1.0.0")
+    implementation("me.usainsrht:YamlMessageAPI:1.1.0")
 }
 
 tasks.shadowJar {
@@ -355,7 +355,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'me.usainsrht:YamlMessageAPI:1.0.0'
+    implementation 'me.usainsrht:YamlMessageAPI:1.1.0'
 }
 
 shadowJar {
@@ -390,7 +390,7 @@ name: YourPlugin
 version: '1.0.0'
 main: com.yourdomain.yourplugin.YourPlugin
 loader: com.yourdomain.yourplugin.YourPluginLoader
-api-version: '1.21'
+api-version: '26.4'
 ```
 
 ##### 2. Create the `PluginLoader` Implementation Class
@@ -423,7 +423,7 @@ public class YourPluginLoader implements PluginLoader {
 
         // 2. Declare YamlMessageAPI dependency
         resolver.addDependency(new Dependency(
-                new DefaultArtifact("me.usainsrht:YamlMessageAPI:1.0.0"),
+                new DefaultArtifact("me.usainsrht:YamlMessageAPI:1.1.0"),
                 null
         ));
 
@@ -455,7 +455,7 @@ Contributions to **YamlMessageAPI** are welcome! Follow these steps to contribut
 4. **Code Guidelines:**
    * Maintain zero-throw fail-safe design principles (handle nulls and parsing errors gracefully).
    * Ensure immutable records/classes for model representations (`YamlMessage`, `SoundData`, `TitleData`).
-   * Preserve compatibility with Java 21+ and Paper 1.21.4+.
+   * Preserve compatibility with Java 25+ and Paper 26.4+.
 5. **Build & Test:**
    Verify your code builds cleanly without errors:
    ```bash

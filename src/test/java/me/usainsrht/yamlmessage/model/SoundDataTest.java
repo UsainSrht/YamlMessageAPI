@@ -1,5 +1,6 @@
 package me.usainsrht.yamlmessage.model;
 
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.sound.Sound;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -56,5 +57,27 @@ class SoundDataTest {
         assertEquals(1.0f, sound.volume());
         assertEquals(1.0f, sound.pitch());
         assertEquals(Sound.Source.MASTER, sound.source());
+    }
+
+    @Test
+    @DisplayName("Resolve Adventure Sound and fail-safely reject invalid keys")
+    void testToSoundResolution() {
+        Sound defaultNs = SoundData.fromString("ui.button.click,0.75,1.25,ui,42").toSound();
+        assertNotNull(defaultNs);
+        assertEquals(Key.key("minecraft", "ui.button.click"), defaultNs.name());
+        assertEquals(Sound.Source.UI, defaultNs.source());
+        assertEquals(0.75f, defaultNs.volume());
+        assertEquals(1.25f, defaultNs.pitch());
+        assertEquals(OptionalLong.of(42L), defaultNs.seed());
+
+        Sound customNs = SoundData.fromString("myplugin:custom.chime,1.0,1.0,ambient").toSound();
+        assertNotNull(customNs);
+        assertEquals(Key.key("myplugin", "custom.chime"), customNs.name());
+        assertEquals(Sound.Source.AMBIENT, customNs.source());
+        assertTrue(customNs.seed().isEmpty());
+
+        assertNull(SoundData.fromString("   ").toSound());
+        assertNull(SoundData.fromString("invalid sound key!").toSound());
+        assertNull(SoundData.fromString("bad namespace:sound").toSound());
     }
 }
